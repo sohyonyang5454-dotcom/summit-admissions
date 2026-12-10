@@ -4,7 +4,7 @@ from functools import lru_cache
 CIP = {'Business / Finance':'52','Economics':'45','Computer Science':'11','Engineering':'14','Biology':'26','Neuroscience':'26','Psychology':'42','Nursing':'51','Data Science':'30','Political Science':'45','Studio / Fine Arts':'50','Music Performance':'50','Photography':'50','Culinary Arts':'12','Graphic Design':'50','Film / Media Arts':'50','Dance / Theatre':'50','Music Technology':'50','Hospitality / Food Management':'52'}
 # Broad federal program families, not exact major availability.
 PREFIX='latest.admissions.'
-FIELDS=['id','school.name','school.state',PREFIX+'admission_rate.overall']+[PREFIX+'sat_scores.'+p+'.'+s for p in ('25th_percentile','75th_percentile') for s in ('critical_reading','math')]
+FIELDS=[PREFIX+'sat_scores.average.overall','id','school.name','school.state',PREFIX+'admission_rate.overall']+[PREFIX+'sat_scores.'+p+'.'+s for p in ('25th_percentile','75th_percentile') for s in ('critical_reading','math')]
 cache={}
 lock=threading.Lock()
 def get_schools(major):
@@ -23,7 +23,7 @@ def get_schools(major):
             def sat(p):
                 a=row.get(PREFIX+'sat_scores.'+p+'.critical_reading');b=row.get(PREFIX+'sat_scores.'+p+'.math')
                 return a+b if isinstance(a,(int,float)) and isinstance(b,(int,float)) else None
-            schools.append({'name':row.get('school.name'),'state':row.get('school.state'),'rate':row.get(PREFIX+'admission_rate.overall'),'lo':sat('25th_percentile'),'hi':sat('75th_percentile')})
+            schools.append({'name':row.get('school.name'),'state':row.get('school.state'),'rate':row.get(PREFIX+'admission_rate.overall'),'avg':row.get(PREFIX+'sat_scores.average.overall'),'lo':sat('25th_percentile'),'hi':sat('75th_percentile')})
         if len(rows)<100: break
     if not schools: raise ValueError('No matching federal records')
     result={'schools':schools,'source':'College Scorecard','scope':'broad CIP family, up to 2000 schools; verify exact major'}
