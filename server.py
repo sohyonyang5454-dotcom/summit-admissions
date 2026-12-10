@@ -1,4 +1,4 @@
-import os, json, time, urllib.request, urllib.parse, threading
+import os, json, time, urllib.request, urllib.parse, threading, csv, io, re
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from functools import lru_cache
 CIP = {"Business / Finance":"52","Accounting":"52","Finance":"52","Marketing":"52","Management":"52","Entrepreneurship":"52","International Business":"52","Business Analytics":"52","Supply Chain Management":"52","Human Resource Management":"52","Real Estate":"52","Actuarial Science":"52","Economics":"45","Political Science":"45","International Relations":"45","Sociology":"45","Anthropology":"45","Public Policy":"44","Criminology":"45","Geography":"45","Urban Studies":"45","Psychology":"42","Computer Science":"11","Artificial Intelligence":"11","Cybersecurity":"11","Software Engineering":"14","Information Systems":"11","Data Science":"30","Statistics":"27","Mathematics":"27","Applied Mathematics":"27","Computational Science":"30","Game Development":"11","Engineering":"14","Mechanical Engineering":"14","Electrical Engineering":"14","Computer Engineering":"14","Civil Engineering":"14","Chemical Engineering":"14","Biomedical Engineering":"14","Aerospace Engineering":"14","Industrial Engineering":"14","Environmental Engineering":"14","Materials Science and Engineering":"14","Robotics Engineering":"14","Nuclear Engineering":"14","Engineering Technology":"15","Biology":"26","Neuroscience":"26","Biochemistry":"26","Molecular Biology":"26","Genetics":"26","Microbiology":"26","Zoology":"26","Ecology":"26","Chemistry":"40","Physics":"40","Astronomy":"40","Geology":"40","Marine Science":"30","Environmental Science":"03","Nursing":"51","Public Health":"51","Health Sciences":"51","Nutrition and Dietetics":"51","Medical Laboratory Science":"51","Pharmaceutical Sciences":"51","Health Administration":"51","Communication Sciences and Disorders":"51","Pre-Medicine (track)":"26","Pre-Dentistry (track)":"26","Pre-Veterinary (track)":"26","Pre-Physical Therapy (track)":"31","Studio / Fine Arts":"50","Photography":"50","Graphic Design":"50","Painting":"50","Sculpture":"50","Illustration":"50","Animation":"50","Industrial Design":"50","Fashion Design":"50","Interior Design":"50","Art History":"50","Digital Arts":"50","Art Education":"13","Music Performance":"50","Music Technology":"50","Music Composition":"50","Music Education":"13","Music Theory":"50","Music Therapy":"51","Music Business":"50","Dance / Theatre":"50","Dance":"50","Acting":"50","Musical Theatre":"50","Film / Media Arts":"50","Film Production":"50","Theatre Design":"50","Sport Management":"31","Exercise Science":"31","Kinesiology":"31","Athletic Training":"51","Sport and Fitness Administration":"31","Physical Education":"13","Sport Coaching":"31","Recreation and Leisure Studies":"31","Sport Communication":"09","Culinary Arts":"12","Baking and Pastry Arts":"12","Hospitality / Food Management":"52","Hotel Management":"52","Restaurant Management":"52","Tourism Management":"52","Food Science":"01","Event Management":"52","Architecture":"04","Landscape Architecture":"04","Urban Planning":"04","Construction Management":"52","Environmental Studies":"03","Natural Resources Management":"03","Sustainability Studies":"30","English":"23","Creative Writing":"23","History":"54","Philosophy":"38","Religious Studies":"38","Classics":"16","Linguistics":"16","Spanish":"16","French":"16","East Asian Languages":"16","Comparative Literature":"16","Liberal Arts":"24","Elementary Education":"13","Secondary Education":"13","Special Education":"13","Early Childhood Education":"13","Educational Studies":"13","Human Development":"19","Family Studies":"19","Journalism":"09","Communication":"09","Public Relations":"09","Advertising":"09","Digital Media":"09","Broadcast Journalism":"09","Legal Studies":"22","Pre-Law (track)":"22","Criminal Justice":"43","Homeland Security":"43","Social Work":"44","Public Administration":"44","Animal Science":"01","Agriculture":"01","Agribusiness":"01","Plant Science":"01","Horticulture":"01","Fisheries and Wildlife":"03","Equine Science":"01","Cognitive Science":"30","Global Studies":"30","Gender Studies":"05","Area Studies":"05","Aviation":"49","Forensic Science":"43","Library Science":"25","Military Science":"28","Theology":"39"}
@@ -29,12 +29,37 @@ def get_schools(major):
     result={'schools':schools,'source':'College Scorecard','scope':'broad CIP family, up to 2000 schools; verify exact major'}
     with lock: cache[CIP[major]]=(time.time(),result)
     return result
+CIP_SOURCE='https://nces.ed.gov/ipeds/cipcode/Files/CIPCode2020.csv'
+@lru_cache(maxsize=1)
+def official_catalog():
+    with urllib.request.urlopen(urllib.request.Request(CIP_SOURCE,headers={'User-Agent':'Mozilla/5.0'}),timeout=20) as response:
+        raw=response.read()
+    try: content=raw.decode('utf-8-sig')
+    except UnicodeDecodeError: content=raw.decode('cp1252')
+    output={}
+    for row in csv.DictReader(io.StringIO(content)):
+        fields={re.sub(r'[^a-z0-9]','',k.lower()):v for k,v in row.items() if k}
+        code=(fields.get('cipcode') or '').strip().strip("'").strip('"')
+        title=(fields.get('ciptitle') or fields.get('title') or '').strip()
+        if re.fullmatch(r'\d{2}(?:\.\d{2}(?:\d{2})?)?',code) and title:
+            action=(fields.get('action') or '').lower()
+            if 'deleted' not in action: output[code]={'code':code,'title':title}
+    if sum(len(k)==7 for k in output)<1000: raise ValueError('Incomplete CIP source')
+    return sorted(output.values(),key=lambda x:x['code'])
 class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         u=urllib.parse.urlsplit(self.path)
+        if u.path=='/api/cip':
+            try: return self.reply(200,{'source':CIP_SOURCE,'programs':official_catalog()})
+            except Exception as e: return self.reply(503,{'error':'Official NCES catalog unavailable'})
         if u.path!='/api/colleges': return super().do_GET()
         major=urllib.parse.parse_qs(u.query).get('major',[''])[0]
-        if major not in CIP: return self.reply(400,{'error':'Invalid major'})
+        if major not in CIP:
+            if re.fullmatch(r'CIP:\d{2}\.\d{4}',major):
+                family=major[4:6]
+                if family not in {x['code'][:2] for x in official_catalog()}: return self.reply(400,{'error':'Invalid CIP family'})
+                CIP[major]=family
+            else: return self.reply(400,{'error':'Invalid major'})
         try: self.reply(200,get_schools(major))
         except Exception as e:
             print('Scorecard retrieval:',type(e).__name__,flush=True)
