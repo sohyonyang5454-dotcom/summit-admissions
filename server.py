@@ -1,7 +1,7 @@
 import os, json, time, urllib.request, urllib.parse, threading
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from functools import lru_cache
-CIP = {'Business / Finance':'52','Economics':'45','Computer Science':'11','Engineering':'14','Biology':'26','Neuroscience':'26','Psychology':'42','Nursing':'51','Data Science':'30','Political Science':'45'}
+CIP = {'Business / Finance':'52','Economics':'45','Computer Science':'11','Engineering':'14','Biology':'26','Neuroscience':'26','Psychology':'42','Nursing':'51','Data Science':'30','Political Science':'45','Studio / Fine Arts':'50','Music Performance':'50','Photography':'50','Culinary Arts':'12','Graphic Design':'50','Film / Media Arts':'50','Dance / Theatre':'50','Music Technology':'50','Hospitality / Food Management':'52'}
 # Broad federal program families, not exact major availability.
 PREFIX='latest.admissions.'
 FIELDS=['id','school.name','school.state',PREFIX+'admission_rate.overall']+[PREFIX+'sat_scores.'+p+'.'+s for p in ('25th_percentile','75th_percentile') for s in ('critical_reading','math')]
@@ -14,7 +14,7 @@ def get_schools(major):
     params={'api_key':os.environ.get('SCORECARD_API_KEY','DEMO_KEY'),'school.degrees_awarded.predominant':'3','latest.programs.cip_2_digit.'+CIP[major]:'1','fields':','.join(FIELDS),'per_page':100,'sort':'latest.admissions.admission_rate.overall:asc'}
     endpoint='https://api.data.gov/ed/collegescorecard/v1/schools'
     schools=[]
-    for page in range(3):
+    for page in range(20):
         params['page']=page
         req=urllib.request.Request(endpoint+'?'+urllib.parse.urlencode(params),headers={'User-Agent':'SummitAdmissions/1.1','Accept':'application/json'})
         with urllib.request.urlopen(req,timeout=12) as response: data=json.load(response)
@@ -26,7 +26,7 @@ def get_schools(major):
             schools.append({'name':row.get('school.name'),'state':row.get('school.state'),'rate':row.get(PREFIX+'admission_rate.overall'),'lo':sat('25th_percentile'),'hi':sat('75th_percentile')})
         if len(rows)<100: break
     if not schools: raise ValueError('No matching federal records')
-    result={'schools':schools,'source':'College Scorecard','scope':'broad CIP family, up to 300 schools; verify exact major'}
+    result={'schools':schools,'source':'College Scorecard','scope':'broad CIP family, up to 2000 schools; verify exact major'}
     with lock: cache[major]=(time.time(),result)
     return result
 class Handler(SimpleHTTPRequestHandler):
