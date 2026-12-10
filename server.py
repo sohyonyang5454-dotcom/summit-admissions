@@ -98,6 +98,17 @@ def ipeds_admissions(year):
     if len(output)<500: raise ValueError('Incomplete federal file')
     return {'year':year,'source':source,'institutions':output,'scope':'Institution-wide first-time undergraduate admissions, not major-specific; SAT sections are not composite percentiles.'}
 class Handler(SimpleHTTPRequestHandler):
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,directory=str(BASE),**kwargs)
+    def end_headers(self):
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.send_header('Referrer-Policy','strict-origin-when-cross-origin')
+        super().end_headers()
+    def do_HEAD(self):
+        if urllib.parse.urlsplit(self.path).path not in ('/','/index.html','/beta.js','/summivia-brand.svg'):
+            self.send_error(404)
+            return
+        return super().do_HEAD()
     def do_GET(self):
         u=urllib.parse.urlsplit(self.path)
         if u.path=='/api/status':
@@ -122,7 +133,10 @@ class Handler(SimpleHTTPRequestHandler):
         if u.path=='/api/cip':
             try: return self.reply(200,snapshot('cip2020',lambda:{'source':CIP_SOURCE,'programs':official_catalog()}))
             except Exception as e: return self.reply(503,{'error':'Official NCES catalog unavailable'})
-        if u.path!='/api/colleges': return super().do_GET()
+        if u.path!='/api/colleges':
+            if u.path not in ('/','/index.html','/beta.js','/summivia-brand.svg'):
+                return self.send_error(404)
+            return super().do_GET()
         major=urllib.parse.parse_qs(u.query).get('major',[''])[0]
         if major not in CIP:
             if re.fullmatch(r'CIP:\d{2}\.\d{4}',major):
